@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GBS Market 2026 - Final Stable</title>
+    <!-- Библиотека сканера -->
+    <script src="https://cdn.jsdelivr.net"></script>
+    <style>
+        body { font-family: sans-serif; background: #f0f2f5; margin: 0; display: flex; justify-content: center; padding-top: 20px; }
+        .screen { display: none; width: 100%; max-width: 450px; background: white; min-height: 90vh; padding: 25px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); box-sizing: border-box; }
+        .active { display: flex; flex-direction: column; }
+        
+        h1 { text-align: center; color: #007bff; margin-bottom: 20px; }
+        
+        /* Твой стиль поля ввода для добавления */
+        .input-13 { font-size: 20px; padding: 15px; width: 100%; border: 2px solid #007bff; border-radius: 10px; box-sizing: border-box; text-align: center; outline: none; }
+        .valid { border-color: #28a745; background: #e8f5e9; }
+
+        /* Окно камеры для кассы */
+        .camera-box { width: 100%; height: 220px; background: #000; border-radius: 10px; overflow: hidden; position: relative; border: 3px solid #007bff; }
+        video { width: 100%; height: 100%; object-fit: cover; }
+
+        .btn { width: 100%; padding: 18px; margin: 10px 0; border: none; border-radius: 10px; font-size: 16px; cursor: pointer; font-weight: bold; }
+        .btn-blue { background: #007bff; color: white; }
+        .btn-green { background: #28a745; color: white; }
+        .btn-orange { background: #ff9f43; color: white; }
+        .btn-gray { background: #6c757d; color: white; }
+
+        input { width: 100%; padding: 12px; margin: 5px 0; border: 1px solid #ccc; border-radius: 5px; box-sizing: border-box; }
+        .receipt { border: 1px solid #ddd; padding: 15px; height: 150px; overflow-y: auto; background: #fdfdfd; font-family: monospace; margin: 15px 0; }
+        .total { font-size: 32px; text-align: right; color: #dc3545; font-weight: bold; }
+        .status { text-align: center; font-size: 14px; font-weight: bold; color: #007bff; min-height: 20px; }
+    </style>
+</head>
+<body>
+
+    <!-- ЭКРАН 1: МЕНЮ -->
+    <div id="scr-menu" class="screen active">
+        <h1>🛒 GBS MARKET 2026</h1>
+        <button class="btn btn-blue" onclick="nav('scr-add')">1. ДОБАВИТЬ ТОВАР (РУЧНОЙ)</button>
+        <button class="btn btn-blue" onclick="nav('scr-cash')">2. НАЧАТЬ ПРОБИВАТЬ (СКАНЕР)</button>
+    </div>
+
+    <!-- ЭКРАН 2: ДОБАВЛЕНИЕ (Твой надежный ввод) -->
+    <div id="scr-add" class="screen">
+        <h1>ДОБАВЛЕНИЕ</h1>
+        <input type="text" id="add-code" class="input-13" placeholder="Введите 13 цифр..." maxlength="13">
+        <div id="msg-add" style="text-align:center; font-size:12px; margin: 5px 0;">Нужно 13 цифр</div>
+        
+        <input type="text" id="add-name" placeholder="Название товара">
+        <input type="number" id="add-price" placeholder="Цена (руб)">
+        
+        <button id="save-btn" class="btn btn-green" onclick="saveProduct()" disabled>СОХРАНИТЬ</button>
+        <button class="btn btn-gray" onclick="nav('scr-menu')">НАЗАД</button>
+    </div>
+
+    <!-- ЭКРАН 3: КАССА (Сканер полосок) -->
+    <div id="scr-cash" class="screen">
+        <h1>КАССА</h1>
+        <div id="scanner-cash" class="camera-box"></div>
+        <!-- Кнопка запуска камеры для обхода блокировок -->
+        <button id="btn-cam-start" class="btn btn-orange" onclick="startScanner()">ВКЛЮЧИТЬ СКАНЕР</button>
+        
+        <div id="st-cash" class="status">Ожидание запуска...</div>
+        
+        <div class="receipt" id="receipt">Чек пуст</div>
+        <div class="total" id="total">0 ₽</div>
+        
+        <button class="btn btn-gray" onclick="stopAndNav('scr-menu')">ВЫХОД</button>
+    </div>
+
+    <script>
+        let db = JSON.parse(localStorage.getItem('kassa_final_2026')) || {}; 
+        let cart = [];
+        let isLock = false;
+
+        function nav(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            if(id === 'scr-cash') {
+                cart = [];
+                updateUI();
+                document.getElementById('btn-cam-start').style.display = 'block';
+            }
+        }
+
+        // Логика твоего ввода для добавления
+        document.getElementById('add-code').addEventListener('input', function() {
+            const btn = document.getElementById('save-btn');
+            if (/^\d{13}$/.test(this.value)) {
+                this.classList.add('valid');
+                btn.disabled = false;
+            } else {
+                this.classList.remove('valid');
+                btn.disabled = true;
+            }
+        });
+
+        // Запуск сканера полосок для КАССЫ
+        function startScanner() {
+            document.getElementById('st-cash').innerText = "Запуск камеры...";
+            
+            Quagga.init({
+                inputStream: { name: "Live", type: "LiveStream", target: document.querySelector('#scanner-cash'), constraints: { facingMode: "environment" } },
+                decoder: { readers: ["ean_reader", "ean_8_reader", "code_128_reader"] }
+            }, (err) => {
+                if (err) {
+                    alert("Ошибка: " + err);
+                    return;
+                }
+                Quagga.start();
+                document.getElementById('btn-cam-start').style.display = 'none';
+                document.getElementById('st-cash').innerText = "Сканер активен";
+            });
+
+            Quagga.onDetected((res) => {
+                if (isLock) return;
+                const code = res.codeResult.code;
+                if (db[code]) {
+                    isLock = true;
+                    cart.push(db[code]);
+                    updateUI();
+                    document.getElementById('st-cash').innerText = "✅ " + db[code].name;
+                    if(navigator.vibrate) navigator.vibrate(100);
+                    setTimeout(() => { isLock = false; }, 2000);
+                } else {
+                    document.getElementById('st-cash').innerText = "❌ Нет в базе: " + code;
+                }
+            });
+        }
+
+        function stopAndNav(id) {
+            Quagga.stop();
+            nav(id);
+        }
+
+        function saveProduct() {
+            const c = document.getElementById('add-code').value;
+            const n = document.getElementById('add-name').value;
+            const p = document.getElementById('add-price').value;
+            if (c && n && p) {
+                db[c] = { name: n, price: parseFloat(p) };
+                localStorage.setItem('kassa_final_2026', JSON.stringify(db));
+                alert("Товар добавлен!");
+                nav('scr-menu');
+            }
+        }
+
+        function updateUI() {
+            const res = document.getElementById('receipt');
+            const tot = document.getElementById('total');
+            let sum = cart.reduce((s, i) => s + i.price, 0);
+            res.innerHTML = cart.length ? cart.map(i => `<div>• ${i.name} - ${i.price}₽</div>`).join('') : "Чек пуст";
+            tot.innerText = sum + " ₽";
+        }
+    </script>
+</body>
+</html>
